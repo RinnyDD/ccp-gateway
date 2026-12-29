@@ -4,6 +4,11 @@ import http from "node:http";
 import https from "node:https";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import {
+  anthropicToOpenAiResponse,
+  createAnthropicToOpenAiStream,
+  openAiToAnthropicRequest,
+} from "./openai-bridge.mjs";
 
 const PLACEHOLDER_TOKENS = new Set([
   "REPLACE_WITH_RANDOM_SECRET",
@@ -174,6 +179,10 @@ export function loadConfig(env = process.env) {
     upstreamTimeoutMs,
     upstreamAuthToken: env.UPSTREAM_AUTH_TOKEN || "unused",
     trustProxy: String(env.TRUST_PROXY).toLowerCase() === "true",
+    bridgeChatToMessages:
+      env.BRIDGE_CHAT_TO_MESSAGES === undefined
+        ? true
+        : String(env.BRIDGE_CHAT_TO_MESSAGES).toLowerCase() === "true",
     stripChatParams:
       env.STRIP_UNSUPPORTED_CHAT_PARAMS === undefined
         ? true
@@ -511,7 +520,39 @@ export function createGatewayServer(config) {
       }
     }
 
-    if (body !== null && pathname === "/v1/chat/completions" && config.stripChatParams !== false) {
+    let upstreamPath = `${upstreamBasePath}${pathname}${search}`;
+    let bridgeMeta = null;
+
+    if (
+      body !== null &&
+      pathname === "/v1/chat/completions" &&
+      config.bridgeChatToMessages !== false
+    ) {
+      try {
+        const parsed = JSON.parse(body.toString("utf8"));
+        const translated = openAiToAnthropicRequest(parsed);
+        bridgeMeta = {
+          model: parsed.model || "",
+          stream: Boolean(parsed.stream),
+          includeUsage: Boolean(parsed.stream_options?.include_usage),
+        };
+        body = Buffer.from(JSON.stringify(translated), "utf8");
+        upstreamPath = `${upstreamBasePath}/v1/messages`;
+      } catch {
+        release();
+        sendJson(res, 400, {
+          error: {
+            type: "invalid_request_error",
+            message: "Invalid JSON body for /v1/chat/completions.",
+          },
+        });
+        return;
+      }
+    } else if (
+      body !== null &&
+      pathname === "/v1/chat/completions" &&
+      config.stripChatParams !== false
+    ) {
       body = stripUnsupportedChatParams(body);
     }
 
@@ -526,6 +567,10 @@ export function createGatewayServer(config) {
     ]);
     forwardHeaders.authorization = `Bearer ${config.upstreamAuthToken}`;
     forwardHeaders["x-api-key"] = config.upstreamAuthToken;
+    if (bridgeMeta) {
+      forwardHeaders["content-type"] = "application/json";
+      forwardHeaders["anthropic-version"] = "2023-06-01";
+    }
     if (body !== null) {
       forwardHeaders["content-length"] = String(body.length);
     }
@@ -538,11 +583,84 @@ export function createGatewayServer(config) {
           config.upstreamUrl.port ||
           (config.upstreamUrl.protocol === "https:" ? 443 : 80),
         method: req.method,
-        path: `${upstreamBasePath}${pathname}${search}`,
+        path: upstreamPath,
         headers: forwardHeaders,
         timeout: config.upstreamTimeoutMs,
       },
       (upstreamRes) => {
+        const statusCode = upstreamRes.statusCode || 502;
+
+        if (bridgeMeta && statusCode >= 200 && statusCode < 300) {
+          if (bridgeMeta.stream) {
+            res.writeHead(statusCode, {
+              "content-type": "text/event-stream; charset=utf-8",
+              "cache-control": "no-cache, no-transform",
+              "x-accel-buffering": "no",
+            });
+            if (typeof res.flushHeaders === "function") {
+              res.flushHeaders();
+            }
+            const streamTranslator = createAnthropicToOpenAiStream(
+              bridgeMeta.model,
+              bridgeMeta.includeUsage,
+              (line) => {
+                if (!res.writableEnded) res.write(line);
+              }
+            );
+            upstreamRes.on("data", (chunk) => streamTranslator.push(chunk));
+            upstreamRes.on("end", () => {
+              release();
+              streamTranslator.end();
+              if (!res.writableEnded) res.end();
+              logEvent(req, {
+                path: pathname,
+                client: token.label,
+                status: statusCode,
+                bridged: true,
+                ms: Date.now() - startedAt,
+              });
+            });
+            upstreamRes.on("error", () => {
+              release();
+              if (!res.writableEnded) res.end();
+            });
+            return;
+          }
+
+          const chunks = [];
+          upstreamRes.on("data", (chunk) => chunks.push(chunk));
+          upstreamRes.on("end", () => {
+            release();
+            try {
+              const msg = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+              sendJson(
+                res,
+                statusCode,
+                anthropicToOpenAiResponse(msg, bridgeMeta.model)
+              );
+            } catch {
+              sendJson(res, 502, {
+                error: {
+                  type: "api_error",
+                  message: "Invalid upstream response while bridging chat completion.",
+                },
+              });
+            }
+            logEvent(req, {
+              path: pathname,
+              client: token.label,
+              status: statusCode,
+              bridged: true,
+              ms: Date.now() - startedAt,
+            });
+          });
+          upstreamRes.on("error", () => {
+            release();
+            if (!res.writableEnded) res.end();
+          });
+          return;
+        }
+
         const resHeaders = sanitizeHeaders(upstreamRes.headers);
         const contentType = String(resHeaders["content-type"] || "");
         if (contentType.includes("text/event-stream")) {
@@ -550,7 +668,6 @@ export function createGatewayServer(config) {
           resHeaders["x-accel-buffering"] = "no";
         }
 
-        const statusCode = upstreamRes.statusCode || 502;
         res.writeHead(statusCode, resHeaders);
         if (typeof res.flushHeaders === "function") {
           res.flushHeaders();

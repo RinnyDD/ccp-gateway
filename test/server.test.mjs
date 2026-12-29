@@ -51,8 +51,26 @@ describe("ccp-gateway", () => {
         req.on("data", (c) => chunks.push(c));
         req.on("end", () => {
           const body = Buffer.concat(chunks).toString("utf8");
-          if (body.includes('"stream":true')) {
+          const parsed = JSON.parse(body || "{}");
+          if (parsed.stream) {
             res.writeHead(200, { "content-type": "text/event-stream" });
+            if (parsed.tools?.length) {
+              res.write(
+                `event: message_start\ndata: ${JSON.stringify({ type: "message_start", message: { id: "msg_s1", model: parsed.model, usage: { input_tokens: 10 } } })}\n\n`
+              );
+              res.write(
+                `event: content_block_start\ndata: ${JSON.stringify({ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "call_1", name: parsed.tools[0].name, input: {} } })}\n\n`
+              );
+              res.write(
+                `event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"msg":"hi"}' } })}\n\n`
+              );
+              res.write(
+                `event: message_delta\ndata: ${JSON.stringify({ type: "message_delta", delta: { stop_reason: "tool_use" }, usage: { output_tokens: 5 } })}\n\n`
+              );
+              res.write(`event: message_stop\ndata: {"type":"message_stop"}\n\n`);
+              res.end();
+              return;
+            }
             res.write("event: ping\ndata: {}\n\n");
             setTimeout(() => {
               res.write("event: message_stop\ndata: {}\n\n");
@@ -61,7 +79,19 @@ describe("ccp-gateway", () => {
             return;
           }
           res.writeHead(200, { "content-type": "application/json" });
-          res.end(JSON.stringify({ id: "msg_1", echo: JSON.parse(body || "{}") }));
+          res.end(
+            JSON.stringify({
+              id: "msg_1",
+              model: parsed.model || "gpt-6-sol",
+              role: "assistant",
+              stop_reason: parsed.tools?.length ? "tool_use" : "end_turn",
+              content: parsed.tools?.length
+                ? [{ type: "tool_use", id: "call_1", name: parsed.tools[0].name, input: { msg: "hi" } }]
+                : [{ type: "text", text: "OK" }],
+              usage: { input_tokens: 12, output_tokens: 4 },
+              echo: parsed,
+            })
+          );
         });
         return;
       }
@@ -148,7 +178,7 @@ describe("ccp-gateway", () => {
     assert.match(text, /event: message_stop/);
   });
 
-  it("forwards /v1/chat/completions and strips unsupported params for Cline", async () => {
+  it("bridges /v1/chat/completions with tools and tool_choice to /v1/messages", async () => {
     const res = await fetch(`${gatewayUrl}/v1/chat/completions`, {
       method: "POST",
       headers: {
@@ -159,13 +189,55 @@ describe("ccp-gateway", () => {
         model: "gpt-6-sol",
         max_tokens: 4096,
         temperature: 0,
-        messages: [],
+        tool_choice: "auto",
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "ping",
+              description: "Ping tool",
+              parameters: { type: "object", properties: { msg: { type: "string" } } },
+            },
+          },
+        ],
+        messages: [{ role: "user", content: "hi" }],
       }),
     });
     assert.equal(res.status, 200);
     const data = await res.json();
-    assert.equal(data.id, "chatcmpl_1");
-    assert.deepEqual(data.echoKeys, ["messages", "model"]);
+    assert.equal(data.object, "chat.completion");
+    assert.equal(data.choices[0].finish_reason, "tool_calls");
+    assert.equal(data.choices[0].message.tool_calls[0].function.name, "ping");
+
+    const streamRes = await fetch(`${gatewayUrl}/v1/chat/completions`, {
+      method: "POST",
+      headers: {
+        authorization: "Bearer secret-alice",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "gpt-6-sol",
+        stream: true,
+        stream_options: { include_usage: true },
+        tool_choice: "auto",
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "ping",
+              description: "Ping tool",
+              parameters: { type: "object", properties: { msg: { type: "string" } } },
+            },
+          },
+        ],
+        messages: [{ role: "user", content: "hi" }],
+      }),
+    });
+    assert.equal(streamRes.status, 200);
+    const sse = await streamRes.text();
+    assert.match(sse, /"tool_calls"/);
+    assert.match(sse, /"finish_reason":"tool_calls"/);
+    assert.match(sse, /data: \[DONE\]/);
   });
 
   it("rejects oversized request bodies", async () => {

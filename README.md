@@ -79,16 +79,15 @@ Send them:
 
 ### Option A: Cline (VS Code)
 
-No terminal script or Claude Code CLI required. Make sure the host started `claude-code-proxy` with `CCP_CODEX_RESPONSES_API=1`.
+No terminal script or Claude Code CLI required.
 
 1. Open **Cline** → Settings (gear icon)
 2. **API Provider:** `OpenAI Compatible`
 3. **Base URL:** `https://xxxx.trycloudflare.com/v1` *(note the `/v1` at the end)*
 4. **API Key:** your token from `GATEWAY_TOKENS`
 5. **Model ID:** `gpt-6-sol` *(or `gpt-6-luna` for faster/smaller requests)*
-6. Under model options, keep **Native Tool Calling** disabled if enabled (`claude-code-proxy`'s `/v1/chat/completions` adapter rejects the `tools` parameter; Cline's default XML tool calling works out of the box).
 
-`ccp-gateway` automatically strips `max_tokens`, `max_completion_tokens`, `temperature`, `top_p`, `presence_penalty`, and `frequency_penalty` on `/v1/chat/completions` because `claude-code-proxy` rejects them (set `STRIP_UNSUPPORTED_CHAT_PARAMS=false` to disable).
+`ccp-gateway` automatically bridges `/v1/chat/completions` to `claude-code-proxy`'s `/v1/messages` endpoint (via `openai-bridge.mjs`), so `tools`, `tool_choice`, `max_tokens`, `temperature`, and streaming all work out of the box — even without enabling `CCP_CODEX_RESPONSES_API=1`. Set `BRIDGE_CHAT_TO_MESSAGES=false` to pass `/v1/chat/completions` straight through instead.
 
 ### Option B: Claude Code CLI
 
