@@ -1,0 +1,14 @@
+services:
+  ccp-gateway:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      GATEWAY_HOST: "0.0.0.0"
+      GATEWAY_PORT: "8787"
+      UPSTREAM_URL: "${UPSTREAM_URL:-http://host.docker.internal:18765}"
+    ports:
+      - "127.0.0.1:8787:8787"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

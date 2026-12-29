@@ -1,0 +1,21 @@
+{
+  "name": "ccp-gateway",
+  "version": "1.0.0",
+  "description": "Zero-dependency auth, rate-limiting, and streaming reverse proxy for raine/claude-code-proxy",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/server.test.mjs"
+  },
+  "keywords": [
+    "claude-code",
+    "claude-code-proxy",
+    "proxy",
+    "gateway",
+    "anthropic"
+  ]
+}
