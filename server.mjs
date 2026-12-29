@@ -99,6 +99,34 @@ function parseNonNegativeInt(raw, fallback, name) {
   return num;
 }
 
+const UNSUPPORTED_CHAT_PARAMS = [
+  "max_tokens",
+  "max_completion_tokens",
+  "temperature",
+  "top_p",
+  "presence_penalty",
+  "frequency_penalty",
+];
+
+function stripUnsupportedChatParams(body) {
+  try {
+    const parsed = JSON.parse(body.toString("utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return body;
+    }
+    let changed = false;
+    for (const key of UNSUPPORTED_CHAT_PARAMS) {
+      if (key in parsed) {
+        delete parsed[key];
+        changed = true;
+      }
+    }
+    return changed ? Buffer.from(JSON.stringify(parsed), "utf8") : body;
+  } catch {
+    return body;
+  }
+}
+
 export function loadConfig(env = process.env) {
   const upstreamRaw = env.UPSTREAM_URL || "http://127.0.0.1:18765";
   const upstreamUrl = new URL(upstreamRaw);
@@ -146,6 +174,10 @@ export function loadConfig(env = process.env) {
     upstreamTimeoutMs,
     upstreamAuthToken: env.UPSTREAM_AUTH_TOKEN || "unused",
     trustProxy: String(env.TRUST_PROXY).toLowerCase() === "true",
+    stripChatParams:
+      env.STRIP_UNSUPPORTED_CHAT_PARAMS === undefined
+        ? true
+        : String(env.STRIP_UNSUPPORTED_CHAT_PARAMS).toLowerCase() === "true",
     logger: (entry) => console.log(JSON.stringify(entry)),
   };
 }
@@ -477,6 +509,10 @@ export function createGatewayServer(config) {
         }
         return;
       }
+    }
+
+    if (body !== null && pathname === "/v1/chat/completions" && config.stripChatParams !== false) {
+      body = stripUnsupportedChatParams(body);
     }
 
     const forwardHeaders = sanitizeHeaders(req.headers, [

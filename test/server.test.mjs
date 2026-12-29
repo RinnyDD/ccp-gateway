@@ -33,10 +33,12 @@ describe("ccp-gateway", () => {
         const chunks = [];
         req.on("data", (c) => chunks.push(c));
         req.on("end", () => {
+          const parsed = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
           res.writeHead(200, { "content-type": "application/json" });
           res.end(
             JSON.stringify({
               id: "chatcmpl_1",
+              echoKeys: Object.keys(parsed).sort(),
               choices: [{ message: { role: "assistant", content: "OK" } }],
             })
           );
@@ -146,18 +148,24 @@ describe("ccp-gateway", () => {
     assert.match(text, /event: message_stop/);
   });
 
-  it("forwards /v1/chat/completions for OpenAI-compatible clients like Cline", async () => {
+  it("forwards /v1/chat/completions and strips unsupported params for Cline", async () => {
     const res = await fetch(`${gatewayUrl}/v1/chat/completions`, {
       method: "POST",
       headers: {
         authorization: "Bearer secret-alice",
         "content-type": "application/json",
       },
-      body: JSON.stringify({ model: "gpt-6-sol", messages: [] }),
+      body: JSON.stringify({
+        model: "gpt-6-sol",
+        max_tokens: 4096,
+        temperature: 0,
+        messages: [],
+      }),
     });
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.equal(data.id, "chatcmpl_1");
+    assert.deepEqual(data.echoKeys, ["messages", "model"]);
   });
 
   it("rejects oversized request bodies", async () => {

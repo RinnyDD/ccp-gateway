@@ -86,6 +86,9 @@ No terminal script or Claude Code CLI required. Make sure the host started `clau
 3. **Base URL:** `https://xxxx.trycloudflare.com/v1` *(note the `/v1` at the end)*
 4. **API Key:** your token from `GATEWAY_TOKENS`
 5. **Model ID:** `gpt-6-sol` *(or `gpt-6-luna` for faster/smaller requests)*
+6. Under model options, keep **Native Tool Calling** disabled if enabled (`claude-code-proxy`'s `/v1/chat/completions` adapter rejects the `tools` parameter; Cline's default XML tool calling works out of the box).
+
+`ccp-gateway` automatically strips `max_tokens`, `max_completion_tokens`, `temperature`, `top_p`, `presence_penalty`, and `frequency_penalty` on `/v1/chat/completions` because `claude-code-proxy` rejects them (set `STRIP_UNSUPPORTED_CHAT_PARAMS=false` to disable).
 
 ### Option B: Claude Code CLI
 
