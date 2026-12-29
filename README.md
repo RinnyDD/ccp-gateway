@@ -9,12 +9,12 @@ By default, `claude-code-proxy` binds to `127.0.0.1:18765` with **no client auth
 - **Per-token rate limits, daily caps, and concurrency caps**
 - **Unbuffered SSE streaming passthrough** with client-abort propagation
 - **Privacy-preserving logs** (never logs prompts, API keys, or raw tokens)
-- **Ready-to-share client launchers** for macOS/Linux (`client/launch.sh`) and Windows (`client/launch.ps1`)
+- **One-command launchers** for both host (`host/start.ps1`, `host/start.sh`) and friends (`client/launch.ps1`, `client/launch.sh`)
 
 > **Important (Terms of Service & Security)**
 > - Sharing a personal ChatGPT Plus/Pro subscription violates OpenAI's Terms of Use and may result in rate limits or account restrictions. For shared or public setups, each user should authenticate with their own subscription (`claude-code-proxy codex auth login`) or use a metered API key.
 > - **Never commit `.env`, tokens, or provider credentials** to a public repository.
-> - Put TLS in front of this gateway (e.g., [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/), [Tailscale](https://tailscale.com/), or Caddy) before exposing it beyond localhost.
+> - Always put TLS in front of this gateway (Cloudflare Tunnel, Tailscale, or Caddy) before exposing it beyond localhost.
 
 ## Architecture
 
@@ -32,72 +32,72 @@ Friend's Claude Code ──HTTPS + Bearer Token──▶ Tunnel / Caddy ──�
 
 ## Quick Start (Host)
 
-### 1. Install and start `claude-code-proxy`
+### 1. Install, sign in, and start `claude-code-proxy`
 
 ```bash
 # macOS / Linux
 brew install raine/claude-code-proxy/claude-code-proxy
-# or: curl -fsSL https://raw.githubusercontent.com/raine/claude-code-proxy/main/scripts/install.sh | bash
+# Windows: download claude-code-proxy-windows-amd64.zip from GitHub Releases
 
-# Authenticate (keep credentials on your machine only)
+# Authenticate locally (credentials never leave your machine)
 claude-code-proxy codex auth login
 
 # Run headless on loopback (127.0.0.1:18765)
 claude-code-proxy serve --no-monitor
 ```
 
-### 2. Configure and start `ccp-gateway`
+### 2. Start `ccp-gateway` (+ optional HTTPS tunnel)
 
-Requires **Node.js 18+**. No `npm install` needed.
+Requires **Node.js 18+**. No `npm install` needed. The start script automatically creates `.env` with a strong random token if one doesn't exist.
 
-```bash
-cp .env.example .env
-```
-
-Generate a strong token for each client:
-
-```bash
-node -e "console.log('friend:' + require('crypto').randomBytes(24).toString('base64url'))"
-```
-
-Edit `.env` and set `GATEWAY_TOKENS`, then start the gateway:
-
-```bash
-npm start
-```
-
-### 3. Expose securely (pick one)
-
-- **Tailscale (private, easiest for a friend):** Share the machine/port over your tailnet or use `tailscale serve --bg 8787`.
-- **Cloudflare Tunnel (public HTTPS URL, no port forwarding):**
-  ```bash
-  cloudflared tunnel --url http://127.0.0.1:8787
-  ```
-- **Docker:** See `Dockerfile` and `docker-compose.yml` (binds to `127.0.0.1:8787` on the host by default; pair with your reverse proxy/tunnel).
-
-## Quick Start (Client / Friend)
-
-Send your friend the `client/` script along with:
-1. Your HTTPS gateway URL (e.g. `https://your-gateway.example.com`)
-2. Their personal token from `GATEWAY_TOKENS`
-
-### macOS / Linux
-
-```bash
-export CCP_GATEWAY_URL="https://your-gateway.example.com"
-export CCP_GATEWAY_TOKEN="<their-token>"
-./client/launch.sh
-```
-
-### Windows (PowerShell)
-
+**Windows (PowerShell):**
 ```powershell
-$env:CCP_GATEWAY_URL = "https://your-gateway.example.com"
-$env:CCP_GATEWAY_TOKEN = "<their-token>"
+git clone https://github.com/RinnyDD/ccp-gateway.git
+cd ccp-gateway
+.\host\start.ps1 -Tunnel -ShowToken
+```
+
+**macOS / Linux:**
+```bash
+git clone https://github.com/RinnyDD/ccp-gateway.git
+cd ccp-gateway
+./host/start.sh --tunnel --show-token
+```
+
+*(Drop `-Tunnel` / `--tunnel` if you prefer Tailscale or your own reverse proxy.)*
+
+### 3. Share with your friend
+
+Send them:
+1. This repo link (`https://github.com/RinnyDD/ccp-gateway`)
+2. Your HTTPS URL (e.g. `https://xxxx.trycloudflare.com`)
+3. Their token from `GATEWAY_TOKENS` in `.env`
+
+## Quick Start (Friend / Client)
+
+Just run the launcher — it checks `/health` and prompts for your URL and token if not already set in env vars.
+
+**Windows (PowerShell):**
+```powershell
 .\client\launch.ps1
 ```
 
-Both scripts forward any extra arguments directly to `claude` and let you override `ANTHROPIC_MODEL` and `ANTHROPIC_SMALL_FAST_MODEL`.
+**macOS / Linux:**
+```bash
+./client/launch.sh
+```
+
+Or pass them via environment variables (great for scripts/aliases):
+```bash
+CCP_GATEWAY_URL="https://xxxx.trycloudflare.com" CCP_GATEWAY_TOKEN="<token>" ./client/launch.sh
+```
+
+Both launchers forward any extra arguments directly to `claude` and let you override `ANTHROPIC_MODEL` and `ANTHROPIC_SMALL_FAST_MODEL`.
+
+## Health Check Note
+
+- Gateway health check: `GET http://127.0.0.1:8787/health` → `{"ok":true}`
+- Upstream `claude-code-proxy` (`18765`) does **not** expose `/health` — that is expected.
 
 ## Configuration
 
