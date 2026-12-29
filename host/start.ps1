@@ -62,8 +62,14 @@ try {
     if ($Tunnel) {
         $cf = Get-Command cloudflared -ErrorAction SilentlyContinue
         if (-not $cf) {
-            $fallback = "C:\Program Files (x86)\cloudflared\cloudflared.exe"
-            if (Test-Path $fallback) { $cf = Get-Item $fallback }
+            $fallbacks = @(
+                (Join-Path $env:LOCALAPPDATA "Programs\cloudflared\cloudflared.exe"),
+                "C:\Program Files (x86)\cloudflared\cloudflared.exe",
+                "C:\Program Files\cloudflared\cloudflared.exe"
+            )
+            foreach ($fb in $fallbacks) {
+                if (Test-Path $fb) { $cf = Get-Item $fb; break }
+            }
         }
         if (-not $cf) {
             Write-Error "cloudflared is not installed. Run: winget install Cloudflare.cloudflared"
