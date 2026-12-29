@@ -5,7 +5,7 @@ A minimal, zero-dependency Node.js authentication gateway designed to sit in fro
 By default, `claude-code-proxy` binds to `127.0.0.1:18765` with **no client authentication** and exposes a local monitor interface. `ccp-gateway` adds:
 
 - **Per-client bearer tokens** (`alice:secret,bob:secret`) checked with SHA-256 + `crypto.timingSafeEqual`
-- **Strict route allowlist** (`/v1/messages`, `/v1/messages/count_tokens`, `/v1/models`, plus `/health`) — monitor/admin routes are blocked
+- **Strict route allowlist** (`/v1/messages`, `/v1/messages/count_tokens`, `/v1/chat/completions`, `/v1/responses`, `/v1/models`, plus `/health`) — monitor/admin routes are blocked
 - **Per-token rate limits, daily caps, and concurrency caps**
 - **Unbuffered SSE streaming passthrough** with client-abort propagation
 - **Privacy-preserving logs** (never logs prompts, API keys, or raw tokens)
@@ -42,8 +42,10 @@ brew install raine/claude-code-proxy/claude-code-proxy
 # Authenticate locally (credentials never leave your machine)
 claude-code-proxy codex auth login
 
-# Run headless on loopback (127.0.0.1:18765)
-claude-code-proxy serve --no-monitor
+# Run headless on loopback (127.0.0.1:18765) with OpenAI-compatible routes enabled for Cline/VS Code
+CCP_CODEX_RESPONSES_API=1 claude-code-proxy serve --no-monitor
+# Windows PowerShell:
+# $env:CCP_CODEX_RESPONSES_API="1"; claude-code-proxy serve --no-monitor
 ```
 
 ### 2. Start `ccp-gateway` (+ optional HTTPS tunnel)
@@ -74,6 +76,18 @@ Send them:
 3. Their token from `GATEWAY_TOKENS` in `.env`
 
 ## Quick Start (Friend / Client)
+
+### Option A: Cline (VS Code)
+
+No terminal script or Claude Code CLI required. Make sure the host started `claude-code-proxy` with `CCP_CODEX_RESPONSES_API=1`.
+
+1. Open **Cline** → Settings (gear icon)
+2. **API Provider:** `OpenAI Compatible`
+3. **Base URL:** `https://xxxx.trycloudflare.com/v1` *(note the `/v1` at the end)*
+4. **API Key:** your token from `GATEWAY_TOKENS`
+5. **Model ID:** `gpt-6-sol` *(or `gpt-6-luna` for faster/smaller requests)*
+
+### Option B: Claude Code CLI
 
 Just run the launcher — it checks `/health` and prompts for your URL and token if not already set in env vars.
 

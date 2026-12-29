@@ -29,6 +29,21 @@ describe("ccp-gateway", () => {
         return;
       }
 
+      if (req.url?.startsWith("/v1/chat/completions")) {
+        const chunks = [];
+        req.on("data", (c) => chunks.push(c));
+        req.on("end", () => {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              id: "chatcmpl_1",
+              choices: [{ message: { role: "assistant", content: "OK" } }],
+            })
+          );
+        });
+        return;
+      }
+
       if (req.url?.startsWith("/v1/messages")) {
         const chunks = [];
         req.on("data", (c) => chunks.push(c));
@@ -129,6 +144,20 @@ describe("ccp-gateway", () => {
     const text = await res.text();
     assert.match(text, /event: ping/);
     assert.match(text, /event: message_stop/);
+  });
+
+  it("forwards /v1/chat/completions for OpenAI-compatible clients like Cline", async () => {
+    const res = await fetch(`${gatewayUrl}/v1/chat/completions`, {
+      method: "POST",
+      headers: {
+        authorization: "Bearer secret-alice",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ model: "gpt-6-sol", messages: [] }),
+    });
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.id, "chatcmpl_1");
   });
 
   it("rejects oversized request bodies", async () => {

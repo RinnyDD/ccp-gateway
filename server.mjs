@@ -14,6 +14,8 @@ const PLACEHOLDER_TOKENS = new Set([
 const ALLOWED_ROUTES = new Map([
   ["/v1/messages", new Set(["POST"])],
   ["/v1/messages/count_tokens", new Set(["POST"])],
+  ["/v1/chat/completions", new Set(["POST"])],
+  ["/v1/responses", new Set(["POST"])],
   ["/v1/models", new Set(["GET"])],
 ]);
 
